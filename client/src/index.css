@@ -1,0 +1,153 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ────────────────────────────────────────────────
+   GLOBAL DARK BASE
+   ──────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  background-color: #111318;
+  color: #e2e2e8;
+}
+
+body {
+  margin: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background-color: #111318;
+  color: #e2e2e8;
+  font-family: 'Inter', sans-serif;
+}
+
+#root {
+  background-color: #111318;
+  min-height: 100vh;
+}
+
+/* ────────────────────────────────────────────────
+   MATERIAL SYMBOLS
+   ──────────────────────────────────────────────── */
+.material-symbols-outlined {
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  user-select: none;
+  vertical-align: middle;
+  font-size: 24px;
+  line-height: 1;
+}
+.symbol-filled {
+  font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+}
+
+/* ────────────────────────────────────────────────
+   SKELETON SHIMMER
+   ──────────────────────────────────────────────── */
+.skeleton-load {
+  background: linear-gradient(90deg, #1e2024 25%, #282a2e 50%, #1e2024 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.5s linear infinite;
+}
+@keyframes skeletonShimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position:  200% 0; }
+}
+
+/* ────────────────────────────────────────────────
+   PULSE RING (agent active indicator)
+   ──────────────────────────────────────────────── */
+.pulse-ring { position: relative; }
+.pulse-ring::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1px solid #00e1ab;
+  opacity: 0.4;
+  animation: pulseRing 2s ease-out infinite;
+}
+@keyframes pulseRing {
+  0%   { transform: scale(0.95); opacity: 0.6; }
+  50%  { transform: scale(1.05); opacity: 0.2; }
+  100% { transform: scale(0.95); opacity: 0.6; }
+}
+
+/* ────────────────────────────────────────────────
+   LOG ENTRY ANIMATION
+   ──────────────────────────────────────────────── */
+.log-entry-enter {
+  animation: logSlideIn 0.3s ease-out;
+}
+@keyframes logSlideIn {
+  from { opacity: 0; transform: translateX(-8px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+/* ────────────────────────────────────────────────
+   CUSTOM SCROLLBAR
+   ──────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #3a4a43; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #00e1ab; }
+
+/* ────────────────────────────────────────────────
+   SELECTION
+   ──────────────────────────────────────────────── */
+::selection { background: #00e1ab; color: #000000; }
+
+/* ────────────────────────────────────────────────
+   SVG CHART DRAW ANIMATION
+   ──────────────────────────────────────────────── */
+@keyframes drawLine { to { stroke-dashoffset: 0; } }
+.chart-line-anim {
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 1000;
+  animation: drawLine 2s ease-out forwards;
+}
+
+/* ────────────────────────────────────────────────
+   SLOW SPIN (loading icon)
+   ──────────────────────────────────────────────── */
+@keyframes slowSpin { to { transform: rotate(360deg); } }
+.spin-slow { animation: slowSpin 3s linear infinite; }
+
+/* ────────────────────────────────────────────────
+   TOGGLE SWITCH
+   ──────────────────────────────────────────────── */
+.toggle-track {
+  width: 44px;
+  height: 24px;
+  border-radius: 12px;
+  background: #333539;
+  position: relative;
+  transition: background 0.2s;
+  cursor: pointer;
+  border: none;
+  outline: none;
+  flex-shrink: 0;
+}
+.toggle-track.checked { background: #00e1ab; }
+.toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e2e2e8;
+  transition: transform 0.2s, background 0.2s;
+  pointer-events: none;
+}
+.toggle-track.checked .toggle-thumb {
+  transform: translateX(20px);
+  background: #000000;
+}
+
+/* ────────────────────────────────────────────────
+   DOT GRID BG (scanning page)
+   ──────────────────────────────────────────────── */
+.dot-grid {
+  background-image: radial-gradient(#00e1ab 1px, transparent 1px);
+  background-size: 20px 20px;
+}
