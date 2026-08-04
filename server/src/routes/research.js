@@ -132,7 +132,11 @@ router.post('/', researchLimiter, optionalAuthenticateToken, async (req, res) =>
   } catch (err) {
     console.error('Research error:', err);
     if (session?.id) {
-      await failSession(session.id, err.message).catch(() => {});
+      // BUG-14: Log DB errors instead of silently swallowing them. A failed
+      // failSession call leaves the session permanently stuck in 'running' state.
+      await failSession(session.id, err.message).catch((dbErr) => {
+        console.error('Failed to mark session as failed in DB:', dbErr.message);
+      });
     }
     sendSSE(res, { type: 'error', message: 'An unexpected error occurred during research.' });
     sendSSE(res, { type: 'done' });

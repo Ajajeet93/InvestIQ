@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { z } from 'zod';
 
 describe('LLM & Verdict Logic (Checkpoints D & E)', () => {
-  // We recreate the exact schema used in graph.js to test its validation guarantees
+  // We recreate the exact schema used in graph.js to test its validation guarantees.
+  // Zod fix: verdict is z.enum (not z.string) so 'HOLD', 'PASS', etc. are rejected.
   const schema = z.object({
     verdict: z.enum(['INVEST', 'AVOID']),
     confidence: z.number().min(0).max(100),

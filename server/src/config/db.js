@@ -3,23 +3,23 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+// Set DATABASE_SSL=true in .env for any hosted database (Neon, Supabase, Railway, etc.)
+const sslConfig = process.env.DATABASE_SSL === 'true'
+  ? { rejectUnauthorized: false }
+  : false;
+
 const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DATABASE_URL?.includes('neon.tech')
-    ? { rejectUnauthorized: false }
-    : false,
+  ssl: sslConfig,
   max: 10,
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 20000, // Increased to 20s to allow Neon DB cold-starts to wake up
+  connectionTimeoutMillis: 20000, // 20s allows Neon DB cold-starts to wake up
 });
 
 pool.on('error', (err) => {
   console.error('Unexpected PostgreSQL pool error:', err);
 });
 
-/**
- * Test the database connection
- */
 export async function testConnection() {
   try {
     const client = await pool.connect();

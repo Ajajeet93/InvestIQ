@@ -28,8 +28,7 @@ export async function completeSession(sessionId, { verdict, confidence, summary,
          financial_data = $5, research_context = $6,
          status = 'completed', completed_at = NOW()
      WHERE id = $1`,
-    [sessionId, verdict, confidence, summary,
-     JSON.stringify(financialData), JSON.stringify(researchContext)]
+    [sessionId, verdict, confidence, summary, financialData, researchContext]
   );
 }
 
@@ -43,21 +42,13 @@ export async function failSession(sessionId, errorMessage) {
 }
 
 export async function getSession(sessionId) {
-  const session = await pool.query(
-    `SELECT * FROM research_sessions WHERE id = $1`,
-    [sessionId]
-  );
+  const [session, steps, messages] = await Promise.all([
+    pool.query(`SELECT * FROM research_sessions WHERE id = $1`, [sessionId]),
+    pool.query(`SELECT * FROM research_steps WHERE session_id = $1 ORDER BY started_at`, [sessionId]),
+    pool.query(`SELECT * FROM chat_messages WHERE session_id = $1 ORDER BY created_at`, [sessionId]),
+  ]);
+
   if (session.rows.length === 0) return null;
-
-  const steps = await pool.query(
-    `SELECT * FROM research_steps WHERE session_id = $1 ORDER BY started_at`,
-    [sessionId]
-  );
-
-  const messages = await pool.query(
-    `SELECT * FROM chat_messages WHERE session_id = $1 ORDER BY created_at`,
-    [sessionId]
-  );
 
   return {
     ...session.rows[0],
@@ -95,7 +86,7 @@ export async function completeStep(stepId, stepData) {
     `UPDATE research_steps
      SET status = 'completed', step_data = $2, completed_at = NOW()
      WHERE id = $1`,
-    [stepId, JSON.stringify(stepData)]
+    [stepId, stepData]
   );
 }
 
@@ -120,10 +111,13 @@ export async function addChatMessage(sessionId, role, content) {
   return result.rows[0];
 }
 
-export async function getChatHistory(sessionId) {
+export async function getChatHistory(sessionId, limit = 100) {
   const result = await pool.query(
-    `SELECT * FROM chat_messages WHERE session_id = $1 ORDER BY created_at`,
-    [sessionId]
+    `SELECT * FROM chat_messages
+     WHERE session_id = $1
+     ORDER BY created_at
+     LIMIT $2`,
+    [sessionId, limit]
   );
   return result.rows;
 }

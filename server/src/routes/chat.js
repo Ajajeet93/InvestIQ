@@ -1,15 +1,29 @@
 import { Router } from 'express';
 import { ChatGroq } from '@langchain/groq';
-import { HumanMessage, SystemMessage } from '@langchain/core/messages';
+import { HumanMessage, SystemMessage, AIMessage } from '@langchain/core/messages';
 import { addChatMessage, getChatHistory, getSession } from '../db/queries.js';
+import { optionalAuthenticateToken } from '../api/middleware.js';
 
 const router = Router();
+
+const chatGroq = new ChatGroq({
+  model: 'llama-3.3-70b-versatile',
+  temperature: 0.3,
+  apiKey: process.env.GROQ_API_KEY,
+});
+
+const truncate = (value, maxLen = 2000) => {
+  const str = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+  return str.length > maxLen ? str.slice(0, maxLen) + '\n[... truncated ...]' : str;
+};
 
 /**
  * POST /api/research/:id/chat
  * Send a follow-up question about a completed research session.
+ * Guests can chat on sessions they created (user_id = null).
+ * Authenticated users are verified to own the session.
  */
-router.post('/:id/chat', async (req, res) => {
+router.post('/:id/chat', optionalAuthenticateToken, async (req, res) => {
   const { id } = req.params;
   const { message } = req.body;
 
@@ -18,37 +32,39 @@ router.post('/:id/chat', async (req, res) => {
   }
 
   try {
-    // Get the research session for context
     const session = await getSession(id);
     if (!session) {
       return res.status(404).json({ error: 'Research session not found' });
+    }
+
+    if (req.user && session.user_id !== req.user.id) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    if (!req.user && session.user_id !== null) {
+      return res.status(403).json({ error: 'Authentication required to access this session' });
     }
 
     if (session.status !== 'completed') {
       return res.status(400).json({ error: 'Research session is not completed yet' });
     }
 
-    // Save user message
     await addChatMessage(id, 'user', message.trim());
 
-    // Build context from research
     const context = session.research_context || {};
     const chatHistory = await getChatHistory(id);
     const recentHistory = chatHistory.slice(-4);
 
-    // Use LLM-generated target price if available, otherwise calculate a fallback
     const currentPrice = session.financial_data?.currentPrice || 0;
-    const isInvest = context.verdict?.verdict?.toUpperCase() !== 'PASS' && context.verdict?.verdict?.toUpperCase() !== 'SELL';
+    const isInvest = context.verdict?.verdict?.toUpperCase() === 'INVEST';
     const fallbackTarget = isInvest ? (currentPrice * 1.1).toFixed(2) : (currentPrice * 0.9).toFixed(2);
     const targetPrice = context.verdict?.targetPrice || session.financial_data?.targetPrice || `$${fallbackTarget} (Fallback calculation)`;
 
-    // Build the conversation for the LLM
     const systemPrompt = `You are an AI investment research assistant. You have just completed a detailed analysis of ${session.company_name} (${session.ticker}).
 
 Here is the full research context:
 
 COMPANY INFO:
-${JSON.stringify(context.companyInfo, null, 2)}
+${truncate(context.companyInfo, 500)}
 
 FINANCIAL DATA (key metrics):
 - Current Price: $${currentPrice}
@@ -67,14 +83,14 @@ FINANCIAL DATA (key metrics):
 - Free Cash Flow: $${session.financial_data?.freeCashflow}
 
 COMPANY ANALYSIS:
-${JSON.stringify(context.companyAnalysis, null, 2)}
+${truncate(context.companyAnalysis, 3000)}
 
 RISK ASSESSMENT:
-${JSON.stringify(context.riskAssessment, null, 2)}
+${truncate(context.riskAssessment, 1000)}
 
 INVESTMENT VERDICT: ${context.verdict?.verdict} (Confidence: ${context.verdict?.confidence}/100)
-Summary: ${context.verdict?.summary}
-Risks: ${JSON.stringify(context.verdict?.risks || [])}
+Summary: ${truncate(context.verdict?.summary, 500)}
+Risks: ${truncate(context.verdict?.risks || [], 500)}
 
 ADDITIONAL INFO:
 - CEO: ${context.verdict?.ceo}
@@ -91,46 +107,32 @@ If the user asks about something not covered in the research context above, say 
 
     const messages = [new SystemMessage(systemPrompt)];
 
-    // Add chat history (last 4 messages for context window management and speed)
     for (const msg of recentHistory) {
-      if (msg.role === 'user') {
-        messages.push(new HumanMessage(msg.content));
-      } else {
-        // Use HumanMessage with a prefix for assistant messages to avoid issues
-        messages.push(new HumanMessage(`[Previous assistant response]: ${msg.content}`));
-      }
+      messages.push(
+        msg.role === 'user' ? new HumanMessage(msg.content) : new AIMessage(msg.content)
+      );
     }
 
-    // Add current question
     messages.push(new HumanMessage(message.trim()));
 
-    // Create a flag to track if client disconnects
     let isAborted = false;
-    req.on('close', () => {
-      isAborted = true;
-    });
-
-    // Get LLM response using Groq to avoid Google rate limits on large contexts
-    const chatGroq = new ChatGroq({
-      model: 'llama-3.3-70b-versatile',
-      temperature: 0.3,
-      apiKey: process.env.GROQ_API_KEY
-    });
+    req.on('close', () => { isAborted = true; });
 
     const response = await chatGroq.invoke(messages);
     const reply = response.content;
 
+    // Always persist the reply even if the client disconnected, to avoid leaving
+    // an orphaned user message with no paired response in the conversation history.
+    await addChatMessage(id, 'assistant', reply);
+
     if (isAborted) {
-      console.log('Client disconnected, ignoring LLM response.');
+      console.log('Client disconnected, response saved to DB but not sent.');
       return;
     }
 
-    // Save assistant reply
-    await addChatMessage(id, 'assistant', reply);
-
     res.json({ reply });
   } catch (err) {
-    console.error('Chat error:', err);
+    console.error('Chat error:', err.message);
     res.status(500).json({ error: 'Failed to process chat message: ' + (err.message || 'Unknown error') });
   }
 });
@@ -139,12 +141,24 @@ If the user asks about something not covered in the research context above, say 
  * GET /api/research/:id/chat
  * Get chat history for a research session.
  */
-router.get('/:id/chat', async (req, res) => {
+router.get('/:id/chat', optionalAuthenticateToken, async (req, res) => {
   try {
+    const session = await getSession(req.params.id);
+    if (!session) {
+      return res.status(404).json({ error: 'Research session not found' });
+    }
+
+    if (req.user && session.user_id !== req.user.id) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    if (!req.user && session.user_id !== null) {
+      return res.status(403).json({ error: 'Authentication required to access this session' });
+    }
+
     const messages = await getChatHistory(req.params.id);
     res.json(messages);
   } catch (err) {
-    console.error('Chat history error:', err);
+    console.error('Chat history error:', err.message);
     res.status(500).json({ error: 'Failed to fetch chat history' });
   }
 });
